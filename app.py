@@ -15,6 +15,20 @@ def hash_password(password):
     return hashlib.sha256(password.encode()).hexdigest()
 
 
+def verify_password(password, password_hash):
+    return hash_password(password) == password_hash
+
+
+def login_required(f):
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            flash('Please login to access this page', 'warning')
+            return redirect(url_for('login'))
+        return f(*args, **kwargs)
+    decorated_function.__name__ = f.__name__
+    return decorated_function
+
+
 def init_db():
     conn = get_db()
     cursor = conn.cursor() 
@@ -77,8 +91,14 @@ def browse_skills():
     return "browse_skills"
 
 @app.route('/dashboard')
+@login_required
 def dashboard():
-    return "dashboard"
+    conn = get_db()
+    cursor = conn.cursor()
+
+    user = cursor.execute('SELECT * FROM users WHERE id=?', (session['user_id'],)).fetchone()
+
+    return render_template('dashboard.html', user=user)
 
 @app.route('/add_skill')
 def add_skill():
@@ -86,16 +106,10 @@ def add_skill():
 
 @app.route('/logout')
 def logout():
-    return 'logout'
+    session.pop('user_id', None)
+    flash('You have been logged out', 'info')
+    return redirect(url_for('index'))
 
-
-@app.route('/test')
-def test():
-    return render_template('test.html')
-
-@app.route('/login')
-def login():
-    return render_template('login.html')
 
 @app.route('/register', methods=[ 'GET', 'POST' ])
 def register():
@@ -137,6 +151,30 @@ def register():
         return redirect(url_for('login'))
 
     return render_template('register.html')
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+
+        conn = get_db()
+        cursor = conn.cursor()
+
+        cursor.execute("SELECT id, password_hash FROM users WHERE username=?", (username,))
+        user = cursor.fetchone()
+
+        conn.close()
+
+        if user and verify_password(password, user['password_hash']):
+            session['user_id'] = user['id']
+            flash('Logged in succesfully', 'success')
+            return redirect(url_for('dashboard'))
+        else:
+            flash('Invalid username and/or password', 'danger')
+            return redirect(url_for('login'))
+
+    return render_template('login.html')
 
 if __name__ == '__main__':
     init_db()
